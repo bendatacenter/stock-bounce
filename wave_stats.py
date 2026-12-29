@@ -1,7 +1,7 @@
 import pandas as pd
 import yfinance as yf
 
-SYMBOL = "^TWII"
+SYMBOL = "^2330"
 MIN_SWING = 0.05  # 反向走 5% 才算確認轉折
 
 
