@@ -2,7 +2,7 @@ import pandas as pd
 import yfinance as yf
 
 SYMBOL = "^TWII"
-MIN_SWING = 0.10  # 反向走勢達 10% 才算一個新波段，可調整
+MIN_SWING = 0.05  # 反向走 5% 才算確認轉折
 
 
 def load_data(symbol):
@@ -12,83 +12,72 @@ def load_data(symbol):
     return df
 
 
-def find_pivots(df, min_swing):
-    """用日線高低價找轉折：從高點回落達 min_swing 記為高點確認，從低點上漲達 min_swing 記為低點確認。"""
-    highs = df["High"].values
-    lows = df["Low"].values
-    dates = df.index
-    pivots = []
-    trend = None
-    hi_i, lo_i = 0, 0
+def find_points(df, s):
+    """回傳轉折點 (類型, 位置, 價格, 是否已確認)"""
+    h, l = df["High"].values, df["Low"].values
+    pts, trend, hi, lo = [], None, 0, 0
     for i in range(1, len(df)):
-        if highs[i] > highs[hi_i]:
-            hi_i = i
-        if lows[i] < lows[lo_i]:
-            lo_i = i
-        if trend is None:
-            if lows[i] <= highs[hi_i] * (1 - min_swing):
-                pivots.append(("top", dates[hi_i], highs[hi_i]))
-                trend = "down"
-                lo_i = i
-            elif highs[i] >= lows[lo_i] * (1 + min_swing):
-                pivots.append(("low", dates[lo_i], lows[lo_i]))
-                trend = "up"
-                hi_i = i
-        elif trend == "down":
-            if highs[i] >= lows[lo_i] * (1 + min_swing):
-                pivots.append(("low", dates[lo_i], lows[lo_i]))
-                trend = "up"
-                hi_i = i
-        else:
-            if lows[i] <= highs[hi_i] * (1 - min_swing):
-                pivots.append(("top", dates[hi_i], highs[hi_i]))
-                trend = "down"
-                lo_i = i
-    return pivots
+        if trend != "down" and h[i] > h[hi]:
+            hi = i
+        if trend != "up" and l[i] < l[lo]:
+            lo = i
+        if trend != "down" and i > hi and l[i] <= h[hi] * (1 - s):
+            pts.append(("high", hi, h[hi], True))
+            trend, lo = "down", hi + 1 + l[hi + 1:i + 1].argmin()
+        elif trend != "up" and i > lo and h[i] >= l[lo] * (1 + s):
+            pts.append(("low", lo, l[lo], True))
+            trend, hi = "up", lo + 1 + h[lo + 1:i + 1].argmax()
+
+    # 尚未確認的最後幾段（進行中）
+    if pts:
+        kind, i = ("low", lo) if trend == "down" else ("high", hi)
+        for _ in range(3):
+            price = l[i] if kind == "low" else h[i]
+            pts.append((kind, i, price, False))
+            if i + 1 >= len(df):
+                break
+            if kind == "low":
+                kind, i = "high", i + 1 + h[i + 1:].argmax()
+            else:
+                kind, i = "low", i + 1 + l[i + 1:].argmin()
+    return pts
 
 
-def build_waves(pivots, df):
-    rows = []
-    n_down = 0
-    n_up = 0
-    for k in range(len(pivots) - 2):
-        a, b, c = pivots[k], pivots[k + 1], pivots[k + 2]
-        if not (a[0] == "top" and b[0] == "low" and c[0] == "top"):
-            continue
-        n_down += 1
-        n_up += 1
-        top_price, low_price, next_top = a[2], b[2], c[2]
-        drop_pct = (low_price - top_price) / top_price * 100
-        bounce = (next_top - low_price) / low_price * 100
-        recovery = (next_top - low_price) / (top_price - low_price) * 100
-        days = len(df.loc[b[1]:c[1]]) - 1
+def build_waves(pts, df):
+    rows, cycle, n, top, prev_drop = [], 0, 0, None, None
+    for a, b in zip(pts, pts[1:]):
+        if a[0] == "high":  # 下跌段
+            if top is None or a[2] > top:
+                top, cycle, n = a[2], cycle + 1, 0
+            n += 1
+            wave, prev_drop, rec, note = f"D{n}", a[2] - b[2], None, ""
+        else:  # 反彈段
+            if top is None:
+                continue
+            wave = f"U{n}"
+            rec = round((b[2] - a[2]) / prev_drop * 100, 1)
+            note = "突破Top" if b[2] > top else ""
         rows.append({
-            "wave": n_down,
-            "top_date": a[1].date(),
-            "top_price": round(top_price, 2),
-            "low_date": b[1].date(),
-            "low_price": round(low_price, 2),
-            "down_pct": round(drop_pct, 1),
-            "up_end_date": c[1].date(),
-            "up_end_price": round(next_top, 2),
-            "bounce_rate_pct": round(bounce, 1),
-            "recovery_rate_pct": round(recovery, 1),
-            "bounce_days": days,
+            "輪次": cycle,
+            "wave": wave,
+            "起點日": df.index[a[1]].date(),
+            "起點價": round(float(a[2]), 2),
+            "終點日": df.index[b[1]].date(),
+            "終點價": round(float(b[2]), 2),
+            "漲跌幅%": round(float(b[2] / a[2] - 1) * 100, 1),
+            "天數": int(b[1] - a[1]),
+            "recovery%": rec,
+            "狀態": "確認" if b[3] else "暫定",
+            "備註": note,
         })
     return pd.DataFrame(rows)
 
 
 def main():
     df = load_data(SYMBOL)
-    pivots = find_pivots(df, MIN_SWING)
-    waves = build_waves(pivots, df)
+    waves = build_waves(find_points(df, MIN_SWING), df)
     waves.to_csv("twii_waves.csv", index=False, encoding="utf-8-sig")
-    print(waves.to_string())
-    if len(waves):
-        print("\n平均 bounce rate %:", round(waves["bounce_rate_pct"].mean(), 1))
-        print("中位數 bounce rate %:", round(waves["bounce_rate_pct"].median(), 1))
-        print("平均 recovery rate %:", round(waves["recovery_rate_pct"].mean(), 1))
-        print("平均 bounce days:", round(waves["bounce_days"].mean(), 1))
+    print(waves.tail(20).to_string())
 
 
 if __name__ == "__main__":
