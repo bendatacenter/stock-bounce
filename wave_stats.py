@@ -1,7 +1,7 @@
 import pandas as pd
 import yfinance as yf
 
-SYMBOL = "2330"
+SYMBOL = "^TWii"
 MIN_SWING = 0.05  # 反向走 5% 才算確認轉折
 
 
@@ -76,7 +76,7 @@ def build_waves(pts, df):
 def main():
     df = load_data(SYMBOL)
     waves = build_waves(find_points(df, MIN_SWING), df)
-    waves.to_csv("2330_waves.csv", index=False, encoding="utf-8-sig")
+    waves.to_csv("TWii_waves.csv", index=False, encoding="utf-8-sig")
     print(waves.tail(20).to_string())
 
 
