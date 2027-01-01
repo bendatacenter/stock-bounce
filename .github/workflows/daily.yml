@@ -2,16 +2,34 @@ name: daily
 on:
   workflow_dispatch:
     inputs:
+      scope:
+        description: "範圍"
+        type: choice
+        default: "加權指數"
+        options: ["加權指數", "櫃買指數", "單一股票", "自選清單", "產業類股"]
+      code:
+        description: "股票代號（單一股票用）"
+        required: false
+      group:
+        description: "自選分組"
+        type: choice
+        default: "全部"
+        options: ["全部", "軍工", "資安", "半導體", "日圓", "越南"]
+      industry:
+        description: "產業別（產業類股用）"
+        type: choice
+        default: "水泥工業"
+        options: ["水泥工業", "食品工業", "塑膠工業", "紡織纖維", "電機機械", "電器電纜", "化學工業", "生技醫療業", "玻璃陶瓷", "造紙工業", "鋼鐵工業", "橡膠工業", "汽車工業", "半導體業", "電腦及週邊設備業", "光電業", "通信網路業", "電子零組件業", "電子通路業", "資訊服務業", "其他電子業", "建材營造業", "航運業", "觀光餐旅", "金融保險業", "貿易百貨業", "油電燃氣業", "綠能環保", "數位雲端", "運動休閒", "居家生活", "其他業"]
       period:
         description: "時間段落"
         type: choice
         default: "全部"
-        options: ["全部", "近10年", "近5年", "近1年", "自訂起訖日期", "波段"]
+        options: ["全部", "近10年", "近5年", "近1年", "自訂/波段"]
       start:
-        description: "開始日或 Top 日期 (YYYY-MM-DD)"
+        description: "開始日 YYYY-MM-DD（有填優先）"
         required: false
       end:
-        description: "結束日 (YYYY-MM-DD)"
+        description: "結束日 YYYY-MM-DD"
         required: false
   schedule:
     - cron: "0 7 * * 1-5"
@@ -25,14 +43,26 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install yfinance pandas
+      - run: pip install yfinance pandas lxml requests
       - run: python wave_stats.py
       - run: python calculator.py
         env:
+          SCOPE: ${{ inputs.scope }}
+          CODE: ${{ inputs.code }}
+          GROUP: ${{ inputs.group }}
+          INDUSTRY: ${{ inputs.industry }}
           PERIOD: ${{ inputs.period }}
           START: ${{ inputs.start }}
           END: ${{ inputs.end }}
       - run: python tracker.py
+        env:
+          SCOPE: ${{ inputs.scope }}
+          CODE: ${{ inputs.code }}
+          GROUP: ${{ inputs.group }}
+          INDUSTRY: ${{ inputs.industry }}
+          PERIOD: ${{ inputs.period }}
+          START: ${{ inputs.start }}
+          END: ${{ inputs.end }}
       - name: save result
         run: |
           git config user.name "github-actions"
