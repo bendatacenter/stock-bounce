@@ -1,6 +1,18 @@
 name: daily
 on:
   workflow_dispatch:
+    inputs:
+      period:
+        description: "時間段落"
+        type: choice
+        default: "全部"
+        options: ["全部", "近10年", "近5年", "近1年", "自訂起訖日期", "波段"]
+      start:
+        description: "開始日或 Top 日期 (YYYY-MM-DD)"
+        required: false
+      end:
+        description: "結束日 (YYYY-MM-DD)"
+        required: false
   schedule:
     - cron: "0 7 * * 1-5"
 permissions:
@@ -15,11 +27,16 @@ jobs:
           python-version: "3.12"
       - run: pip install yfinance pandas
       - run: python wave_stats.py
-      - run: python conservative.py
+      - run: python calculator.py
+        env:
+          PERIOD: ${{ inputs.period }}
+          START: ${{ inputs.start }}
+          END: ${{ inputs.end }}
+      - run: python tracker.py
       - name: save result
         run: |
           git config user.name "github-actions"
           git config user.email "actions@github.com"
-          git add *.csv
+          git add *.csv *.md
           git diff --cached --quiet || git commit -m "update result"
           git push
