@@ -2,7 +2,7 @@
 import io, os, time
 import pandas as pd
 import requests
-from wave_stats import MIN_SWING, build_waves, find_points, load_data
+from wave_stats import MIN_SWING, find_points, load_data
 
 INDEX = {"加權指數": ("^TWII", "加權指數", "^TWII"), "櫃買指數": ("^TWOII", "櫃買指數", "^TWOII")}
 
@@ -57,32 +57,85 @@ def targets():
     return f"產業類股：{ind}", [item(c) for c in codes]
 
 
+def build_segments(pts, df):
+    """U 高點超過前一個 U（每段第一個 U 和 Top 比）就開新的 Top，波號重編。"""
+    rows, seg, n, top, prev_high, prev_drop = [], 0, 0, None, None, None
+    for a, b in zip(pts, pts[1:]):
+        note, rec = "", None
+        if a[0] == "high":
+            if top is None:
+                seg, top, prev_high = 1, a, a[2]
+            n += 1
+            wave, prev_drop = f"D{n}", a[2] - b[2]
+        else:
+            if top is None:
+                continue
+            wave, rec = f"U{n}", round((b[2] - a[2]) / prev_drop * 100, 1)
+        turn = a[0] == "low" and b[3] and b[2] > prev_high
+        rows.append({
+            "段": seg, "Top日": df.index[top[1]], "Top價": float(top[2]), "wave": wave,
+            "起點日": df.index[a[1]], "起點價": float(a[2]),
+            "終點日": df.index[b[1]], "終點價": float(b[2]),
+            "漲跌幅%": round(float(b[2] / a[2] - 1) * 100, 1), "天數": int(b[1] - a[1]),
+            "recovery%": rec, "狀態": "確認" if b[3] else "暫定", "轉Top": bool(turn),
+        })
+        if turn:
+            seg, n, top, prev_high = seg + 1, 0, b, b[2]
+        elif a[0] == "low":
+            prev_high = b[2]
+    return pd.DataFrame(rows)
+
+
+def letters(k):
+    out = ""
+    while k:
+        k, r = divmod(k - 1, 26)
+        out = chr(97 + r) + out
+    return out
+
+
+def labels(w):
+    """區段內最高的 Top 叫 Top，之後 Top1、2…，之前 Top-a、-b…；Btm 同號。回傳 {段: 後綴}"""
+    tops = w.groupby("段")["Top價"].first()
+    order = list(tops.index)
+    m = order.index(tops.idxmax())
+    return {s: "" if i == m else str(i - m) if i > m else "-" + letters(m - i) for i, s in enumerate(order)}
+
+
 def analyze(code, yahoo):
-    """回傳 (股價, 波段表)；抓不到回傳 None"""
-    for sym in [yahoo] if yahoo else [code + ".TW", code + ".TWO"]:
+    """回傳 (股價, 波段表, 市場別) 或 (None, 原因)。第一個代碼失敗就改試另一個。"""
+    if yahoo and yahoo.startswith("^"):
+        syms = [yahoo]
+    else:
+        syms = [code + ".TW", code + ".TWO"]
+        if yahoo in syms:
+            syms.sort(key=lambda x: x != yahoo)
+    reason = "無資料"
+    for sym in syms:
         try:
             df = load_data(sym)
             if len(df) < 30:
+                reason = f"資料只有 {len(df)} 天"
                 continue
-            w = build_waves(find_points(df, MIN_SWING), df)
+            w = build_segments(find_points(df, MIN_SWING), df)
             if len(w):
-                for c in ("起點日", "終點日"):
-                    w[c] = pd.to_datetime(w[c])
-                return df, w
+                market = "指數" if sym.startswith("^") else "上櫃" if sym.endswith(".TWO") else "上市"
+                return (df, w, market), ""
+            reason = "沒有超過 5% 的波段"
         except Exception as e:
-            print(sym, "失敗：", e)
-    return None
+            reason = f"{type(e).__name__}: {str(e)[:60]}"
+    return None, reason
 
 
 def run_all():
     title, items = targets()
     results, failed = [], []
     for code, name, yahoo in items:
-        a = analyze(code, yahoo)
+        a, why = analyze(code, yahoo)
         if a:
             results.append((code, name, *a))
         else:
-            failed.append(code)
+            failed.append(f"{code}（{why}）")
         if len(items) > 1:
             time.sleep(0.3)
     note = f"\n\n抓不到或資料不足：{'、'.join(failed)}" if failed else ""
