@@ -78,7 +78,17 @@ def main():
     waves = build_waves(find_points(df, MIN_SWING), df)
     waves.to_csv("TWii_waves.csv", index=False, encoding="utf-8-sig")
     print(waves.tail(20).to_string())
-
+    done = waves[waves["狀態"] == "確認"].copy()
+    done["波"] = done["wave"].map(lambda x: x if int(x[1:]) <= 4 else x[0] + "5以上")
+    g = done.groupby("波")
+    summary = pd.DataFrame({
+        "次數": g.size(),
+        "漲跌幅中位數%": g["漲跌幅%"].median(),
+        "天數中位數": g["天數"].median(),
+        "recovery中位數%": g["recovery%"].median(),
+        "突破Top比例%": g["備註"].apply(lambda s: round((s == "突破Top").mean() * 100, 1)),
+    })
+    summary.to_csv("twii_summary.csv", encoding="utf-8-sig")
 
 if __name__ == "__main__":
     main()
