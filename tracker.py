@@ -1,24 +1,38 @@
 """目前波段下跌反彈進出場追蹤器。"""
 import pandas as pd
-from common import group, medians, run_all, table
+from common import group, labels, medians, run_all, table
 
 HEAD = ["波", "日期", "股價", "累積漲跌", "本波點數", "漲跌(B/D)%", "R%", "天數",
-        "B100%價格", "R100%價格", "B達標率", "R達標率"]
+        "B目標價", "R目標價", "B達標率", "R達標率"]
 
 
 def pick(stats, wave):
     return stats.get(group(wave)) or stats.get("全部U")
 
 
+def current(w):
+    """本輪：從全部資料的最高 Top 起到現在。"""
+    names = labels(w)
+    first = next(s for s, v in names.items() if v == "")
+    return w[w["段"] >= first].reset_index(drop=True), names
+
+
 def detail(df, w):
     stats = medians(w) or medians(w, tentative=True)  # 目標用全部歷史
-    cur = w[w["輪次"] == w["輪次"].max()].reset_index(drop=True)
-    top = cur.loc[0, "起點價"]
-    rows = [["Top", f"{cur.loc[0, '起點日']:%m/%d}", f"{top:,.0f}", "0"] + ["—"] * 8]
+    cur, names = current(w)
+    top = cur.loc[0, "Top價"]
+    rows = [["Top", f"{cur.loc[0, 'Top日']:%m/%d}", f"{top:,.0f}", "0"] + ["—"] * 8]
+    lows = {s: x.loc[x["wave"].str.startswith("D"), "終點價"].min() for s, x in cur.groupby("段")}
     base = None  # 最近一個反彈波：低點、前段跌幅、目標價
     for i, x in cur.iterrows():
         up = x["wave"].startswith("U")
-        name = x["wave"] + ("（暫定）" if x["狀態"] == "暫定" else "")
+        name = x["wave"]
+        if not up and x["終點價"] == lows[x["段"]]:
+            name += f"（Btm{names[x['段']]}）"
+        if x["轉Top"]:
+            name += f"→Top{names.get(x['段'] + 1, str(int(names[x['段']] or 0) + 1))}"
+        if x["狀態"] == "暫定":
+            name += "（暫定）"
         row = [name, f"{x['終點日']:%m/%d}", f"{x['終點價']:,.0f}",
                f"{x['終點價'] - top:+,.0f}", f"{x['終點價'] - x['起點價']:+,.0f}",
                f"{x['漲跌幅%']:+.1f}", f"{x['recovery%']:.1f}" if up else "—",
@@ -57,11 +71,11 @@ def detail(df, w):
     return f"{stamp}\n\n" + table(HEAD, rows) + extra + body
 
 
-SUM = ["代號", "名稱", "資料日", "收盤", "目前波", "本波低點", "B%", "R%", "B100%價格", "R100%價格", "B達標率", "R達標率"]
+SUM = ["代號", "名稱", "市場別", "資料日", "收盤", "目前波", "本波低點", "B%", "R%", "B目標價", "R目標價", "B達標率", "R達標率"]
 
 
-def summary(code, name, df, w):
-    cur = w[w["輪次"] == w["輪次"].max()].reset_index(drop=True)
+def summary(code, name, df, w, market):
+    cur, names = current(w)
     ups = cur.index[cur["wave"].str.startswith("U")]
     stats = medians(w)
     if not len(ups) or not stats:
@@ -73,7 +87,7 @@ def summary(code, name, df, w):
     last = df.iloc[-1]
     bn, rn = (last["Close"] / low - 1) * 100, (last["Close"] - low) / drop * 100
     mark = "（已破低）" if last["Low"] < low else ""
-    return (bn / b, [code, name, f"{last.name:%m/%d}", f"{last['Close']:,.2f}", x["wave"] + mark,
+    return (bn / b, [code, name, market, f"{last.name:%m/%d}", f"{last['Close']:,.2f}", f"Top{names[x['段']]} {x['wave']}{mark}",
                      f"{low:,.2f}", f"{bn:.1f}", f"{rn:.1f}", f"{low * (1 + b / 100):,.2f}",
                      f"{low + drop * r / 100:,.2f}", f"{bn / b:.0%}", f"{rn / r:.0%}"])
 
@@ -92,7 +106,7 @@ def main():
         if none:
             body += f"\n\n本輪尚無反彈波：{'、'.join(none)}"
     else:
-        body = detail(*results[0][2:]) if results else "沒有資料。"
+        body = detail(*results[0][2:4]) if results else "沒有資料。"
     with open("進出場追蹤.md", "w", encoding="utf-8") as f:
         f.write(f"# 目前波段下跌反彈進出場追蹤器：{title}\n\n{body}{note}\n\n達標率＝實際值 ÷ 歷史中位數。\n")
 
