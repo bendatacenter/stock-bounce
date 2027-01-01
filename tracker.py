@@ -1,0 +1,61 @@
+"""目前波段下跌反彈進出場追蹤器。"""
+import pandas as pd
+from calculator import group, load_waves, medians, table
+from wave_stats import SYMBOL, load_data
+
+HEAD = ["波", "日期", "股價", "累積漲跌", "本波點數", "漲跌(B/D)%", "R%", "天數",
+        "B100%價格", "R100%價格", "B達標率", "R達標率"]
+
+
+def main():
+    w = load_waves()
+    stats = medians(w)  # 目標一律用全部歷史
+    cur = w[w["輪次"] == w["輪次"].max()].reset_index(drop=True)
+    top = cur.loc[0, "起點價"]
+    rows = [["Top", f"{cur.loc[0, '起點日']:%m/%d}", f"{top:,.0f}", "0"] + ["—"] * 8]
+    base = None  # 最近一個反彈波：低點、前段跌幅、目標價
+    for i, x in cur.iterrows():
+        up = x["wave"].startswith("U")
+        name = x["wave"] + ("（暫定）" if x["狀態"] == "暫定" else "")
+        row = [name, f"{x['終點日']:%m/%d}", f"{x['終點價']:,.0f}",
+               f"{x['終點價'] - top:+,.0f}", f"{x['終點價'] - x['起點價']:+,.0f}",
+               f"{x['漲跌幅%']:+.1f}", f"{x['recovery%']:.1f}" if up else "—",
+               f"{'+' if up else '-'}{int(x['天數'])}"]
+        if up:
+            low, drop = x["起點價"], cur.loc[i - 1, "起點價"] - cur.loc[i - 1, "終點價"]
+            _, b, r = stats[group(x["wave"])]
+            bp, rp = low * (1 + b / 100), low + drop * r / 100
+            row += [f"{bp:,.0f}（{b:.1f}%）", f"{rp:,.0f}（{r:.1f}%）",
+                    f"{x['漲跌幅%'] / b:.0%}", f"{x['recovery%'] / r:.0%}"]
+            base = (x["wave"], x["起點日"], low, drop, b, r, bp, rp)
+            row = [f"**{c}**" for c in row]  # U 波整行加粗
+        else:
+            row += ["—"] * 4
+        rows.append(row)
+
+    body, extra = "", ""
+    if base:
+        wave, day, low, drop, b, r, bp, rp = base
+        rows.append(["本波低點", f"{day:%m/%d}", f"{low:,.0f}", f"{low - top:+,.0f}", "0",
+                     "0.0", "0.0", "—", f"{bp:,.0f}", f"{rp:,.0f}", "0%", "0%"])
+        last = load_data(SYMBOL).iloc[-1]
+        for label, price in (("最近一天最低價", last["Low"]), ("最近一天收盤價", last["Close"])):
+            bn, rn = (price / low - 1) * 100, (price - low) / drop * 100
+            rows.append([label, f"{last.name:%m/%d}", f"{price:,.0f}", f"{price - top:+,.0f}",
+                         f"{price - low:+,.0f}", f"{bn:+.1f}", f"{rn:.1f}", "—",
+                         f"{bp:,.0f}", f"{rp:,.0f}", f"{bn / b:.0%}", f"{rn / r:.0%}"])
+        if last["Low"] < low:
+            extra = f"\n\n**注意：最低價已跌破本波低點 {low:,.0f}。**"
+        goals = [[f"{int(p * 100)}%", f"{low * (1 + b * p / 100):,.0f}（B {b * p:.1f}%）",
+                  f"{low + drop * r * p / 100:,.0f}（R {r * p:.1f}%）"] for p in (.5, .75, 1)]
+        body = f"\n\n## 本波（{wave}）目標點位\n\n" + table(["目標", "依 B", "依 R"], goals)
+        stamp = f"資料日：{last.name:%Y-%m-%d}"
+    else:
+        stamp = "本輪尚無反彈波"
+    with open("進出場追蹤.md", "w", encoding="utf-8") as f:
+        f.write(f"# 目前波段下跌反彈進出場追蹤器（加權指數）\n\n{stamp}\n\n"
+                + table(HEAD, rows) + extra + body + "\n\n達標率＝實際值 ÷ 歷史中位數。\n")
+
+
+if __name__ == "__main__":
+    main()
