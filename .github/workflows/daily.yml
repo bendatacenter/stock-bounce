@@ -24,7 +24,7 @@ on:
         description: "時間段落"
         type: choice
         default: "全部"
-        options: ["全部", "近10年", "近5年", "近1年", "自訂/波段"]
+        options: ["全部", "近10年", "近5年", "近3年", "近2年", "近1年", "自訂/波段"]
       start:
         description: "開始日 YYYY-MM-DD（有填優先）"
         required: false
