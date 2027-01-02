@@ -24,15 +24,26 @@ on:
         description: "漲跌門檻 %（空白=10）"
         required: false
       period:
-        description: "時間段落"
+        description: "計算器：時間段落"
         type: choice
         default: "全部"
         options: ["全部", "近10年", "近5年", "近3年", "近2年", "近1年", "自訂/波段"]
       start:
-        description: "開始日 YYYY-MM-DD（有填優先）"
+        description: "計算器：開始日 YYYY-MM-DD（有填優先）"
         required: false
       end:
-        description: "結束日 YYYY-MM-DD"
+        description: "計算器：結束日 YYYY-MM-DD"
+        required: false
+      t_period:
+        description: "追蹤器：時間段落"
+        type: choice
+        default: "全部"
+        options: ["全部", "近10年", "近5年", "近3年", "近2年", "近1年", "自訂/波段"]
+      t_start:
+        description: "追蹤器：開始日 YYYY-MM-DD（有填優先）"
+        required: false
+      t_end:
+        description: "追蹤器：結束日 YYYY-MM-DD"
         required: false
   schedule:
     - cron: "0 7 * * 1-5"
@@ -65,9 +76,9 @@ jobs:
           GROUP: ${{ inputs.group }}
           INDUSTRY: ${{ inputs.industry }}
           THRESHOLD: ${{ inputs.threshold }}
-          PERIOD: ${{ inputs.period }}
-          START: ${{ inputs.start }}
-          END: ${{ inputs.end }}
+          T_PERIOD: ${{ inputs.t_period }}
+          T_START: ${{ inputs.t_start }}
+          T_END: ${{ inputs.t_end }}
       - name: save result
         run: |
           git config user.name "github-actions"
