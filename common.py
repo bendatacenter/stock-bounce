@@ -173,3 +173,32 @@ def table(headers, rows):
     lines = ["| " + " | ".join(headers) + " |", "|" + "---|" * len(headers)]
     lines += ["| " + " | ".join(str(c) for c in r) + " |" for r in rows]
     return "\n".join(lines)
+
+
+def span(period, start, end, first, last):
+    """期間文字，附起訖日期"""
+    years = {"近10年": 10, "近5年": 5, "近3年": 3, "近2年": 2, "近1年": 1}
+    if start or end:
+        name, a, b = "自訂", pd.to_datetime(start) if start else first, pd.to_datetime(end) if end else last
+    else:
+        name, b = period, last
+        a = last - pd.DateOffset(years=years[period]) if period in years else first
+    return f"{name}（{a:%Y/%m/%d}～{b:%Y/%m/%d}）"
+
+
+def big_waves(w):
+    """每段一筆大波段：Top→Btm 下跌；若已轉出下一個 Top，含 Btm→Top 反彈"""
+    out = []
+    for s, x in w.groupby("段"):
+        x = x.reset_index(drop=True)
+        i = x.loc[x["wave"].str.startswith("D"), "終點價"].idxmin()
+        top, low = x.loc[0, "Top價"], x.loc[i, "終點價"]
+        d = {"段": s, "top": top, "top日": x.loc[0, "Top日"], "low": low, "low日": x.loc[i, "終點日"],
+             "跌": (low / top - 1) * 100, "跌天": int(x.loc[:i, "天數"].sum()), "up": None}
+        t = x[x["轉Top"]]
+        if len(t):
+            hi = t.iloc[-1]["終點價"]
+            d.update(up=hi, up日=t.iloc[-1]["終點日"], B=(hi / low - 1) * 100,
+                     R=(hi - low) / (top - low) * 100, 漲天=int(x.loc[i + 1:, "天數"].sum()))
+        out.append(d)
+    return out
