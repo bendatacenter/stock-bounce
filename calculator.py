@@ -1,7 +1,7 @@
 """歷史波段反彈率計算器。"""
 import os
 import pandas as pd
-from common import labels, medians, run_all, table
+from common import labels, medians, run_all, table, threshold
 
 COLS = ["代號", "名稱", "波", "次數", "B50%", "B75%", "B100%", "R50%", "R75%", "R100%", "備註"]
 
@@ -48,7 +48,7 @@ def main():
     when = f"{start or '起'} ～ {end or '今'}" if start or end else period
     body = table(COLS, rows) if rows else "這個段落沒有反彈波。"
     with open("歷史反彈率.md", "w", encoding="utf-8") as f:
-        f.write(f"# 歷史波段反彈率計算器：{title}\n\n時間段落：{when}\n\n{body}{note}\n\n單位 %。B100%、R100% 為歷史中位數。{tops}\n")
+        f.write(f"# 歷史波段反彈率計算器：{title}\n\n時間段落：{when}｜漲跌門檻：{threshold():g}%\n\n{body}{note}\n\n單位 %。B100%、R100% 為歷史中位數。{tops}\n")
     pd.DataFrame(rows, columns=COLS).to_csv("history_targets.csv", index=False, encoding="utf-8-sig")
 
 
