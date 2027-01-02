@@ -2,7 +2,7 @@
 import io, os, time
 import pandas as pd
 import requests
-from wave_stats import MIN_SWING, find_points, load_data
+from wave_stats import find_points, load_data
 
 INDEX = {"加權指數": ("^TWII", "加權指數", "^TWII"), "櫃買指數": ("^TWOII", "櫃買指數", "^TWOII")}
 
@@ -55,6 +55,14 @@ def targets():
     if not codes:
         raise SystemExit(f"找不到產業類股：{ind}（或代號表抓取失敗）")
     return f"產業類股：{ind}", [item(c) for c in codes]
+
+
+def threshold():
+    """漲跌門檻 %，空白為 10"""
+    t = float(os.getenv("THRESHOLD", "").strip().rstrip("%") or 10)
+    if not 1 <= t <= 50:
+        raise SystemExit("漲跌門檻請填 1～50")
+    return t
 
 
 def build_segments(pts, df):
@@ -117,11 +125,11 @@ def analyze(code, yahoo):
             if len(df) < 30:
                 reason = f"資料只有 {len(df)} 天"
                 continue
-            w = build_segments(find_points(df, MIN_SWING), df)
+            w = build_segments(find_points(df, threshold() / 100), df)
             if len(w):
                 market = "指數" if sym.startswith("^") else "上櫃" if sym.endswith(".TWO") else "上市"
                 return (df, w, market), ""
-            reason = "沒有超過 5% 的波段"
+            reason = f"沒有超過 {threshold():g}% 的波段"
         except Exception as e:
             reason = f"{type(e).__name__}: {str(e)[:60]}"
     return None, reason
