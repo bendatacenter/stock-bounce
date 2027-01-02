@@ -3,7 +3,7 @@ import os
 import pandas as pd
 from common import labels, medians, run_all, table, threshold
 
-COLS = ["代號", "名稱", "波", "次數", "B50%", "B75%", "B100%", "R50%", "R75%", "R100%", "備註"]
+COLS = ["代號", "名稱", "波", "樣本數", "B50%", "B75%", "B100%", "恢復率<br>R50%", "恢復率<br>R75%", "恢復率<br>R100%", "備註"]
 
 
 def select(w, period, start, end):
